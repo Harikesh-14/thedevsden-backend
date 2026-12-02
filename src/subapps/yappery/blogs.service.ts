@@ -1,9 +1,10 @@
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
+import { Model, Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { Blog, BlogDocument } from './schema/blog.schema.js';
 import { CreateBlogDto } from './dto/create-blog.dto.js';
 import { UpdateBlogDto } from './dto/update-blog.dto.js';
@@ -19,9 +20,7 @@ export class BlogsService {
     private readonly categoryModel: Model<CategoryDocument>,
   ) { }
 
-  /**
-   * Create a new blog post
-   */
+  // Create a new blog post
   async create(createBlogDto: CreateBlogDto): Promise<BlogDocument> {
     const categoryExists = await this.categoryModel.exists({
       _id: createBlogDto.category,
@@ -50,17 +49,21 @@ export class BlogsService {
     return newBlog.save();
   }
 
-  /**
-   * Get all blogs (with optional filtering & pagination)
-   */
+  // Get all blogs (with optional filtering & pagination)
   async findAll(options?: {
     page?: number;
     limit?: number;
     tag?: string;
+    category?: string;
     search?: string;
     onlyPublished?: boolean;
     sortBy?: 'newest' | 'oldest' | 'most-viewed';
-  }): Promise<{ data: BlogDocument[]; total: number; page: number; totalPages: number }> {
+  }): Promise<{
+    data: BlogDocument[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }> {
     const page = Math.max(1, options?.page || 1);
     const limit = Math.max(1, options?.limit || 10);
     const skip = (page - 1) * limit;
@@ -71,21 +74,41 @@ export class BlogsService {
       filter.isPublished = true;
     }
 
+    // Filter by tag
     if (options?.tag) {
       filter.tags = options.tag;
     }
 
+    // Filter by category ID
+    if (options?.category) {
+      if (!Types.ObjectId.isValid(options.category)) {
+        throw new BadRequestException('Invalid category ID');
+      }
+
+      filter.category = new Types.ObjectId(options.category);
+    }
+
+    // Search blogs
     if (options?.search) {
       filter.$text = { $search: options.search };
     }
 
-    // Determine sorting criteria
-    let sortQuery: Record<string, 1 | -1> = { publishedAt: -1, createdAt: -1 }; // Default: Newest first
+    // Sorting
+    let sortQuery: Record<string, 1 | -1> = {
+      publishedAt: -1,
+      createdAt: -1,
+    };
 
     if (options?.sortBy === 'oldest') {
-      sortQuery = { publishedAt: 1, createdAt: 1 };
+      sortQuery = {
+        publishedAt: 1,
+        createdAt: 1,
+      };
     } else if (options?.sortBy === 'most-viewed') {
-      sortQuery = { viewsCount: -1, publishedAt: -1 }; // Highest views first, then fallback to newest
+      sortQuery = {
+        viewsCount: -1,
+        publishedAt: -1,
+      };
     }
 
     const [data, total] = await Promise.all([
@@ -96,6 +119,7 @@ export class BlogsService {
         .skip(skip)
         .limit(limit)
         .exec(),
+
       this.blogModel.countDocuments(filter).exec(),
     ]);
 
@@ -107,9 +131,7 @@ export class BlogsService {
     };
   }
 
-  /**
-   * Get a single blog by slug (without auto-incrementing views)
-   */
+  // Get a single blog by slug (without auto-incrementing views)
   async findBySlug(slug: string): Promise<BlogDocument> {
     const blog = await this.blogModel
       .findOne({ slug })
@@ -123,9 +145,7 @@ export class BlogsService {
     return blog;
   }
 
-  /**
-   * Explicitly increment the view count for a blog post
-   */
+  // Explicitly increment the view count for a blog post
   async incrementViews(slug: string): Promise<{ viewsCount: number }> {
     const blog = await this.blogModel
       .findOneAndUpdate(
@@ -142,9 +162,7 @@ export class BlogsService {
     return { viewsCount: blog.viewsCount };
   }
 
-  /**
-   * Update an existing blog
-   */
+  // Update an existing blog
   async update(id: string, updateBlogDto: UpdateBlogDto): Promise<BlogDocument> {
     const existingBlog = await this.blogModel.findById(id).exec();
     if (!existingBlog) {
@@ -191,15 +209,32 @@ export class BlogsService {
     return updatedBlog!;
   }
 
-  /**
-   * Delete a blog by ID
-   */
+  // Delete a blog by ID
   async remove(id: string): Promise<{ deleted: boolean }> {
     const result = await this.blogModel.findByIdAndDelete(id).exec();
     if (!result) {
       throw new NotFoundException(`Blog with ID "${id}" not found`);
     }
     return { deleted: true };
+  }
+
+  // Fetch all unique tags from published blogs
+  async fetchTags(): Promise<string[]> {
+    const tags = await this.blogModel.distinct('tags', {
+      isPublished: true,
+    }).exec();
+
+    return tags.sort((a, b) => a.localeCompare(b));
+  }
+
+  async fetchHottestYap(): Promise<BlogDocument | null> {
+    const hottestYap = await this.blogModel
+      .findOne()
+      .populate('category')
+      .sort({ viewCount: -1 })
+      .exec();
+
+      return hottestYap;
   }
 
   // ============================================================================
