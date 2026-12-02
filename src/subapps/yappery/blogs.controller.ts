@@ -56,6 +56,12 @@ export class BlogsController {
       sortBy,
     });
   }
+  
+  // Get hottest yap
+  @Get("/hottest")
+  async findHottestYap() {
+    return this.blogsService.fetchHottestYap();
+  }
 
   // Get a blog by slug
   @Get(':slug')
