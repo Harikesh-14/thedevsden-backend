@@ -19,6 +19,8 @@ async function bootstrap() {
       const allowedOrigins = [
         'https://thedevsden.com',
         'https://www.thedevsden.com',
+        'https://yappery.thedevsden.com',
+        // 'https://www.yappery.thedevsden.com',
         'http://localhost:3000',
         'http://127.0.0.1:3000',
         'http://localhost:3001',
